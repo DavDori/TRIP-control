@@ -1,0 +1,9 @@
+sprocket_radius_m: 0.035
+track_distance_m: 0.16
+gearbox_ratio: 1.0
+active_front: true
+active_rear: true
+ros2control_enabled: true
+topic:
+  out:
+    joints: "/wheels_velocity_controller/commands"
