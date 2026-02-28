@@ -24,8 +24,7 @@ public:
     }
 
 private:
-    rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr cmd_jointstate_pub_;
-    rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr cmd_ros2control_pub_;
+    rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr cmd_pub_;
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
 
     std::string cmd_vel_topic_;
@@ -35,19 +34,9 @@ private:
 
     std::vector<std::string> joint_names_;
     trip::DriveType drive_type_;
-    bool use_ros2control_{true};
 
     void declareParameters()
     {
-        declare_parameter<std::vector<std::string>>(
-            "joint_names",
-            {
-                "left_front_wheel_joint",
-                "right_front_wheel_joint",
-                "left_back_wheel_joint",
-                "right_back_wheel_joint"
-            });
-
         declare_parameter<double>("sprocket_radius_m", 0.035);
         declare_parameter<double>("track_distance_m", 0.16);
         declare_parameter<double>("gearbox_ratio", 1.0);
@@ -64,8 +53,6 @@ private:
         get_parameter("joint_names", joint_names_);
         get_parameter("topic.in.vel_cmd", cmd_vel_topic_);
         get_parameter("topic.out.joints", joint_cmd_topic_);
-        get_parameter("ros2control_enabled", use_ros2control_);
-
     }
 
     void configureDriveType()
@@ -105,37 +92,18 @@ private:
                     this,
                     std::placeholders::_1));
 
-        if (use_ros2control_)
-        {
-            cmd_ros2control_pub_ =
-                create_publisher<std_msgs::msg::Float64MultiArray>(joint_cmd_topic_, 10);
-            cmd_jointstate_pub_ = nullptr;
-        }
-        else
-        {
-            cmd_ros2control_pub_ = nullptr;
-            cmd_jointstate_pub_ =
-                create_publisher<sensor_msgs::msg::JointState>(joint_cmd_topic_, 10);
-        }
+        cmd_pub_ = create_publisher<std_msgs::msg::Float64MultiArray>(joint_cmd_topic_, 10);
     }
 
     void printParameters() const
     {
         RCLCPP_INFO(get_logger(), "=== DifferentialDriveNode parameters ===");
 
-        // Joint names
-        std::ostringstream joints;
-        for (const auto & name : joint_names_)
-            joints << name << " ";
-        RCLCPP_INFO(get_logger(), "joint_names            : [%s]", joints.str().c_str());
-
-        // Scalars
         double sprocket_radius{0.0};
         double track_distance{0.0};
         double gearbox_ratio{1.0};
         bool active_front{false};
         bool active_rear{false};
-        bool ros2control{true};
         std::string in_topic;
         std::string out_topic;
 
@@ -144,19 +112,18 @@ private:
         get_parameter("gearbox_ratio", gearbox_ratio);
         get_parameter("active_front_wheels", active_front);
         get_parameter("active_rear_wheels", active_rear);
-        get_parameter("ros2control_enabled", ros2control);
         get_parameter("topic.in.vel_cmd", in_topic);
         get_parameter("topic.out.joints", out_topic);
 
-        RCLCPP_INFO(get_logger(), "sprocket_radius_m       : %.4f", sprocket_radius);
+        RCLCPP_INFO(get_logger(), "--- Node parameters ------------------");
+        RCLCPP_INFO(get_logger(), "topic.in.vel_cmd       : %s", in_topic.c_str());
+        RCLCPP_INFO(get_logger(), "topic.out.joints       : %s", out_topic.c_str());
+        RCLCPP_INFO(get_logger(), "--- Model ----------------------------");
+        RCLCPP_INFO(get_logger(), "sprocket_radius_m      : %.4f", sprocket_radius);
         RCLCPP_INFO(get_logger(), "track_distance_m       : %.4f", track_distance);
         RCLCPP_INFO(get_logger(), "gearbox_ratio          : %.3f", gearbox_ratio);
         RCLCPP_INFO(get_logger(), "active_front_wheels    : %s", active_front ? "true" : "false");
         RCLCPP_INFO(get_logger(), "active_rear_wheels     : %s", active_rear ? "true" : "false");
-        RCLCPP_INFO(get_logger(), "ros2control_enabled    : %s", ros2control ? "true" : "false");
-        RCLCPP_INFO(get_logger(), "topic.in.vel_cmd       : %s", in_topic.c_str());
-        RCLCPP_INFO(get_logger(), "topic.out.joints       : %s", out_topic.c_str());
-
         RCLCPP_INFO(get_logger(), "======================================");
     }
     // -----------------------------------------------------------------------------------
@@ -168,33 +135,13 @@ private:
         const double left_vel  = model_->getLeftMotorRotationalVel();
         const double right_vel = model_->getRightMotorRotationalVel();
 
-        if (use_ros2control_)
-        {
-            std_msgs::msg::Float64MultiArray ros2control_msg;
+        std_msgs::msg::Float64MultiArray ros2control_msg;
+        const int num_wheels = 4;
+        ros2control_msg.data.resize(num_wheels, 0.0);
+        fillJointVelocities(ros2control_msg.data, left_vel, right_vel);
 
-            ros2control_msg.data.resize(joint_names_.size(), 0.0);
-
-            fillJointVelocities(ros2control_msg.data, left_vel, right_vel);
-
-            cmd_ros2control_pub_->publish(ros2control_msg);
-        }
-        else
-        {
-            sensor_msgs::msg::JointState joint_state_msg;
-            joint_state_msg.header.stamp = this->now();
-            joint_state_msg.name = joint_names_;
-
-            joint_state_msg.position.resize(joint_names_.size(), 0.0);
-            joint_state_msg.velocity.resize(joint_names_.size(), 0.0);
-            joint_state_msg.effort.resize(joint_names_.size(), 0.0);
-
-            fillJointVelocities(joint_state_msg.velocity, left_vel, right_vel);
-
-            cmd_jointstate_pub_->publish(joint_state_msg);
-        }
-        
+        cmd_pub_->publish(ros2control_msg);
     }
-
 
     // -----------------------------------------------------------------------------------
 
