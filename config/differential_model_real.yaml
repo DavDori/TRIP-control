@@ -1,8 +1,10 @@
-sprocket_radius_m: 0.035
-track_distance_m: 0.16
-active_front: false
-active_rear: true
-ros2control_enabled: false
-topic:
-  out:
-    joints: "/joint_states_cmd"
+differential_drive_node:
+  ros__parameters:
+    sprocket_radius_m: 0.035
+    track_distance_m: 0.16
+    active_front: false
+    active_rear: true
+    ros2control_enabled: false
+    topic:
+      out:
+        joints: "/joint_states_cmd"
